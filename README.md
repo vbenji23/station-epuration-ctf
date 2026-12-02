@@ -5,7 +5,7 @@
 
 CTF web sur la **sécurité des systèmes industriels** (ICS/SCADA) : supervision, automate programmable, protocole Modbus/TCP et logique ladder. Tout tourne dans le navigateur, sans serveur ni installation.
 
-**▶ Jouer :** `https://vbenji23.github.io/station-epuration-ctf/`
+**▶ Jouer :** `https://vbenji23.github.io/station-epuration-ctf/
 
 ---
 
