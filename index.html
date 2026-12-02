@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Station d'Épuration — CTF ICS/SCADA</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <span class="logo">◈</span>
+    <div>
+      <div class="brand-title">STEP VAL-MORIN</div>
+      <div class="brand-sub">Syndicat intercommunal des eaux — CTF ICS/SCADA</div>
+    </div>
+  </div>
+  <nav class="tabs" id="tabs">
+    <button data-tab="briefing" class="active">Briefing</button>
+    <button data-tab="hmi">Supervision</button>
+    <button data-tab="term">Poste d'ingénierie</button>
+    <button data-tab="pcap">Capture réseau</button>
+    <button data-tab="plc">Automate</button>
+    <button data-tab="flags">Flags <span id="score-badge">0/15</span></button>
+  </nav>
+</header>
+
+<main>
+
+<!-- ================= BRIEFING ================= -->
+<section id="briefing" class="panel active">
+  <div class="briefing">
+    <div class="alert-strip">⚠ INCIDENT 2026-11-14 — 03:12 — TAUX DE CHLORE ANORMAL</div>
+    <h1>Station d'Épuration</h1>
+    <p class="lead">Dans la nuit du 14 novembre, la station de traitement de Val-Morin a dosé <strong>soixante fois trop de chlore</strong> dans le réseau d'eau potable. Personne de l'équipe d'astreinte n'a touché aux consignes.</p>
+    <p>Le syndicat des eaux te mandate pour un audit d'urgence. Tu disposes d'un accès au <strong>poste d'ingénierie</strong> (10.10.20.5), d'une <strong>capture réseau</strong> prise pendant l'incident et de l'interface de <strong>supervision</strong>. Ta mission : comprendre comment l'attaquant est entré, ce qu'il a modifié dans l'automate, puis remettre l'usine en état sans tout faire exploser.</p>
+
+    <div class="grid4">
+      <div class="chap"><span>01</span><h3>Reconnaissance</h3><p>Le portail, le réseau et ses bannières.</p></div>
+      <div class="chap"><span>02</span><h3>Le protocole</h3><p>Modbus/TCP : aucune authentification, tout en clair.</p></div>
+      <div class="chap"><span>03</span><h3>L'automate</h3><p>Mots de passe d'usine, firmware et logique ladder.</p></div>
+      <div class="chap"><span>04</span><h3>L'incident</h3><p>Logs, persistance et remise en service.</p></div>
+    </div>
+
+    <h2>Réseau de l'usine</h2>
+    <pre class="netmap">
+ 10.10.20.0/24  —  réseau OT (aucune segmentation 🙃)
+ ├── 10.10.20.5    poste d'ingénierie   ← toi
+ ├── 10.10.20.10   supervision (IHM)
+ ├── 10.10.20.20   historian
+ ├── 10.10.20.30   automate AQUALOGIC AQL-300
+ └── 10.10.20.40   serveur de fichiers</pre>
+
+    <h2>Règles</h2>
+    <ul>
+      <li>Format des flags : <code>EAU{...}</code></li>
+      <li>Tout est simulé dans ton navigateur : aucune vraie usine, aucun vrai réseau.</li>
+      <li>Les outils de développement du navigateur (F12) font partie du jeu… mais lire <code>app.js</code> d'un bout à l'autre, c'est tricher.</li>
+      <li>Ta progression est sauvegardée dans ce navigateur.</li>
+    </ul>
+    <button class="btn primary" onclick="showTab('hmi')">Commencer l'audit →</button>
+  </div>
+</section>
+
+<!-- ================= HMI ================= -->
+<section id="hmi" class="panel">
+  <div id="hmi-login" class="login-box">
+    <!-- TODO(dev) : retirer avant mise en service — EAU{c0mm3nt41r3_d3_d3v} -->
+    <div class="login-head">SUPERVISION — WinEau HMI v4.2</div>
+    <label>Utilisateur <input id="hmi-user" autocomplete="off"></label>
+    <label>Mot de passe <input id="hmi-pass" type="password"></label>
+    <button class="btn primary" id="hmi-login-btn">Connexion</button>
+    <div class="msg" id="hmi-msg"></div>
+    <div class="hint">Comptes opérateur gérés localement. Contacter l'astreinte en cas d'oubli.</div>
+  </div>
+
+  <div id="hmi-main" class="hidden">
+    <div class="hmi-bar">
+      <span>Connecté : <b id="hmi-who"></b></span>
+      <span id="hmi-flag" class="flagline"></span>
+      <span id="hmi-status" class="status ok">EN SERVICE</span>
+    </div>
+    <div class="hmi-wrap">
+      <svg id="synoptic" viewBox="0 0 900 380">
+        <!-- bassin d'entrée -->
+        <rect x="30" y="200" width="140" height="120" class="tank"/>
+        <rect x="32" y="240" width="136" height="78" class="water"/>
+        <text x="100" y="190" class="lbl">BASSIN B1</text>
+        <!-- conduite vers pompes -->
+        <path d="M170 290 H250" class="pipe"/>
+        <path d="M250 290 V250 H290 M250 290 V330 H290" class="pipe"/>
+        <!-- pompes -->
+        <g id="p1g"><circle cx="310" cy="250" r="20" class="pump" id="p1c"/><text x="310" y="255" class="pumpt">P1</text></g>
+        <g id="p2g"><circle cx="310" cy="330" r="20" class="pump" id="p2c"/><text x="310" y="335" class="pumpt">P2</text></g>
+        <path d="M330 250 H380 V290 M330 330 H380 V290 H430" class="pipe"/>
+        <!-- conduite pression -->
+        <text x="400" y="275" class="lbl small">PT-01</text>
+        <path d="M430 290 V120 H520" class="pipe"/>
+        <!-- réservoir B2 -->
+        <rect x="520" y="60" width="160" height="260" class="tank"/>
+        <rect id="b2water" x="522" y="190" width="156" height="128" class="water"/>
+        <line x1="520" y1="86" x2="680" y2="86" class="hh"/>
+        <text x="688" y="90" class="lbl small hhl">LSH 90 %</text>
+        <text x="600" y="50" class="lbl">RÉSERVOIR B2</text>
+        <text id="lvltxt" x="600" y="210" class="big">50 %</text>
+        <!-- vanne V3 -->
+        <path d="M680 290 H760" class="pipe"/>
+        <polygon points="760,278 760,302 784,290" class="valve"/><polygon points="808,278 808,302 784,290" class="valve"/>
+        <text x="784" y="270" class="lbl small">V3</text>
+        <path d="M808 290 H880" class="pipe"/>
+        <text x="850" y="320" class="lbl small">RÉSEAU</text>
+        <!-- chlore -->
+        <rect x="720" y="120" width="90" height="70" class="tank"/>
+        <text x="765" y="140" class="lbl small">DOSAGE Cl₂</text>
+        <text id="cltxt" x="765" y="172" class="mid">0.50</text>
+        <text x="765" y="186" class="lbl small">mg/L</text>
+        <path d="M720 160 H690" class="pipe thin"/>
+      </svg>
+
+      <div class="hmi-side">
+        <div class="gauge">
+          <div class="glabel">Pression PT-01</div>
+          <div class="gbar"><div id="pbar"></div><div class="gmark" style="left:50%"></div></div>
+          <div class="gval"><span id="ptxt">0.0</span> bar <small>(seuil d'arrêt : 5.0)</small></div>
+        </div>
+        <div class="ctrl">
+          <div class="crow"><span>Pompe P1</span><button class="tog" id="tp1">MARCHE</button></div>
+          <div class="crow"><span>Pompe P2</span><button class="tog" id="tp2">MARCHE</button></div>
+          <div class="crow col"><span>Vanne V3 : <b id="v3txt">100</b> %</span><input type="range" id="v3" min="0" max="100" value="100"></div>
+          <button class="btn danger" id="reset-btn" disabled>Réarmer après arrêt d'urgence</button>
+        </div>
+        <div class="mission">
+          <b>Test d'alarme demandé :</b> déclencher l'alarme <em>niveau haut</em> (LSH 90 %) du réservoir B2 <u>sans</u> provoquer d'arrêt d'urgence par surpression.
+        </div>
+        <div class="alarms" id="alarms"></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= TERMINAL ================= -->
+<section id="term" class="panel">
+  <div class="term" id="term-box">
+    <div id="term-out"></div>
+    <div class="term-line"><span class="prompt" id="prompt">inge@poste-inge:~$</span><input id="term-in" autocomplete="off" spellcheck="false"></div>
+  </div>
+</section>
+
+<!-- ================= PCAP ================= -->
+<section id="pcap" class="panel">
+  <div class="pcap-head">
+    <b>incident_2026-11-14_0310.pcap</b> — filtre : <code>tcp.port == 502</code> — 14 trames
+    <span class="muted">Clique une ligne pour l'inspecter.</span>
+  </div>
+  <table class="pcap"><thead><tr><th>#</th><th>Heure</th><th>Source</th><th>Destination</th><th>Long.</th><th>Charge utile Modbus/TCP (hex)</th></tr></thead><tbody id="pcap-body"></tbody></table>
+  <div class="pcap-detail" id="pcap-detail">Aucune trame sélectionnée.</div>
+</section>
+
+<!-- ================= PLC ================= -->
+<section id="plc" class="panel">
+  <div id="plc-login" class="login-box plc">
+    <div class="login-head">AQUALOGIC AQL-300 — Web Server</div>
+    <div class="muted">http://10.10.20.30/ — firmware 2.1</div>
+    <label>Utilisateur <input id="plc-user" autocomplete="off"></label>
+    <label>Mot de passe <input id="plc-pass" type="password"></label>
+    <button class="btn primary" id="plc-login-btn">Se connecter</button>
+    <div class="msg" id="plc-msg"></div>
+  </div>
+  <div id="plc-main" class="hidden">
+    <div class="hmi-bar"><span>AQL-300 — session <b>admin</b></span><span id="plc-flag" class="flagline"></span></div>
+    <div class="plc-grid">
+      <div>
+        <h3>Programme (ladder)</h3>
+        <div id="ladder"></div>
+      </div>
+      <div>
+        <h3>Diagnostic</h3>
+        <table class="regs"><tbody id="plc-regs"></tbody></table>
+        <h3>Maintenance</h3>
+        <p class="muted">Image firmware : <code>aql300_v2.1.bin</code> — copie disponible dans <code>/firmware</code> sur le poste d'ingénierie.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= FLAGS ================= -->
+<section id="flags" class="panel">
+  <div class="flags-head">
+    <h2>Tableau des flags</h2>
+    <div class="progress"><div id="prog"></div></div>
+    <button class="btn small" id="reset-progress">Réinitialiser la progression</button>
+  </div>
+  <div id="flag-list"></div>
+</section>
+
+</main>
+
+<div id="toast"></div>
+<script src="app.js"></script>
+</body>
+</html>
